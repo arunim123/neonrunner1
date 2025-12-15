@@ -1,3 +1,4 @@
+
 import React, { useState } from 'react';
 import { RotateCcw, Home, Save } from 'lucide-react';
 
@@ -71,7 +72,7 @@ export const GameOver: React.FC<GameOverProps> = ({ score, distance, onRetry, on
         </div>
       </div>
       
-      <div className="mt-8 text-slate-500 text-xs font-mono tracking-widest uppercase">
+      <div className="mt-8 text-cyan-500/80 text-xl font-display font-bold tracking-widest uppercase drop-shadow-[0_0_10px_rgba(6,182,212,0.5)]">
         POWERED BY GDG ATRIA
       </div>
     </div>

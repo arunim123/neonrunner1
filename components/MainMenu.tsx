@@ -1,3 +1,4 @@
+
 import React from 'react';
 import { Play, Trophy, Settings, HelpCircle } from 'lucide-react';
 
@@ -25,7 +26,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({ onPlay, onLeaderboard, onSet
         <MenuButton onClick={onSettings} icon={<Settings size={24} />} label="SETTINGS" />
       </div>
 
-      <div className="absolute bottom-8 text-slate-500 text-xs font-mono tracking-widest uppercase">
+      <div className="absolute bottom-12 text-cyan-500/80 text-xl font-display font-bold tracking-widest uppercase drop-shadow-[0_0_10px_rgba(6,182,212,0.5)]">
         POWERED BY GDG ATRIA &bull; TENSORFLOW.JS
       </div>
     </div>

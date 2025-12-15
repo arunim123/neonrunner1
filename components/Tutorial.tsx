@@ -1,23 +1,25 @@
+
 import React, { useEffect, useRef, useState } from 'react';
 import Webcam from 'react-webcam';
-import { ChevronRight, ArrowUp, ArrowDown, CheckCircle, Activity } from 'lucide-react';
+import { ArrowUp, ArrowDown, CheckCircle } from 'lucide-react';
 import { estimatePose } from '../services/webcamService';
 import { MOVEMENT_THRESHOLDS } from '../constants';
+import { initAudio } from '../services/audioService';
 
 interface TutorialProps {
   onComplete: () => void;
   calibratedBaseY: number;
+  calibratedBaseX: number;
   sensitivity: number;
 }
 
 type TutorialStep = 'INTRO' | 'PRACTICE_JUMP' | 'PRACTICE_DUCK' | 'READY';
 
-export const Tutorial: React.FC<TutorialProps> = ({ onComplete, calibratedBaseY, sensitivity }) => {
+export const Tutorial: React.FC<TutorialProps> = ({ onComplete, calibratedBaseY, calibratedBaseX, sensitivity }) => {
   const webcamRef = useRef<Webcam>(null);
   const [step, setStep] = useState<TutorialStep>('PRACTICE_JUMP');
   const [currentPoseY, setCurrentPoseY] = useState(calibratedBaseY);
   const [actionFeedback, setActionFeedback] = useState<'IDLE' | 'JUMP' | 'DUCK'>('IDLE');
-  const [successTimer, setSuccessTimer] = useState(0);
 
   // Derived thresholds (same as GameCanvas)
   const jumpThresh = MOVEMENT_THRESHOLDS.JUMP_THRESHOLD / sensitivity;
@@ -25,14 +27,19 @@ export const Tutorial: React.FC<TutorialProps> = ({ onComplete, calibratedBaseY,
   const jumpLine = calibratedBaseY - jumpThresh;
   const duckLine = calibratedBaseY + duckThresh;
 
+  // Handler to ensure AudioContext is resumed on user gesture
+  const handleStartGame = async () => {
+    await initAudio(); 
+    onComplete();
+  };
+
   useEffect(() => {
     let animId: number;
-    let lastAction = 'IDLE';
 
     const loop = async () => {
       if (webcamRef.current?.video?.readyState === 4) {
         const video = webcamRef.current.video;
-        const pose = await estimatePose(video);
+        const pose = await estimatePose(video, calibratedBaseX);
 
         if (pose && pose.keypoints) {
           const nose = pose.keypoints.find((k: any) => k.name === 'nose');
@@ -55,7 +62,6 @@ export const Tutorial: React.FC<TutorialProps> = ({ onComplete, calibratedBaseY,
 
           // Logic flow for steps
           if (step === 'PRACTICE_JUMP' && currentAction === 'JUMP') {
-             // Require holding or just hitting it? Just hitting it is fine for tutorial
              setTimeout(() => setStep('PRACTICE_DUCK'), 500);
           } else if (step === 'PRACTICE_DUCK' && currentAction === 'DUCK') {
              setTimeout(() => setStep('READY'), 500);
@@ -66,7 +72,7 @@ export const Tutorial: React.FC<TutorialProps> = ({ onComplete, calibratedBaseY,
     };
     loop();
     return () => cancelAnimationFrame(animId);
-  }, [step, calibratedBaseY, jumpLine, duckLine]);
+  }, [step, calibratedBaseY, calibratedBaseX, jumpLine, duckLine]);
 
   return (
     <div className="flex flex-col items-center justify-center h-full w-full bg-slate-900/95 z-50 relative overflow-hidden">
@@ -138,7 +144,7 @@ export const Tutorial: React.FC<TutorialProps> = ({ onComplete, calibratedBaseY,
                 <h3 className="text-2xl font-bold text-white mb-2">CALIBRATION COMPLETE</h3>
                 <p className="text-slate-300 mb-6">Your movements are synced. Get ready to run!</p>
                 <button 
-                  onClick={onComplete}
+                  onClick={handleStartGame}
                   className="px-10 py-4 bg-cyan-500 hover:bg-cyan-400 text-black font-black text-xl rounded-full transition-all hover:scale-105 shadow-[0_0_20px_rgba(6,182,212,0.5)]"
                 >
                   START GAME

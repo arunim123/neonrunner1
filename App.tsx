@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect } from 'react';
 import { ViewState } from './types';
 import { MainMenu } from './components/MainMenu';
@@ -15,22 +16,26 @@ const App: React.FC = () => {
   const [lastScore, setLastScore] = useState(0);
   const [lastDistance, setLastDistance] = useState(0);
   const [difficulty, setDifficulty] = useState<'EASY' | 'MEDIUM' | 'HARD'>('MEDIUM');
+  
+  // Calibration Data
   const [calibratedBaseY, setCalibratedBaseY] = useState<number | null>(null);
+  const [calibratedBaseX, setCalibratedBaseX] = useState<number | null>(null); // New: Horizontal Lock
   
   // Game Settings
   const [volume, setVolume] = useState(0.5);
   const [sensitivity, setSensitivity] = useState(1.0); // Multiplier for movement detection
 
   const handleStartGame = () => {
-    if (calibratedBaseY === null) {
+    if (calibratedBaseY === null || calibratedBaseX === null) {
       setView('CALIBRATION');
     } else {
       setView('GAME');
     }
   };
 
-  const handleCalibrationComplete = (baseY: number) => {
+  const handleCalibrationComplete = (baseY: number, baseX: number) => {
     setCalibratedBaseY(baseY);
+    setCalibratedBaseX(baseX);
     setView('TUTORIAL');
   };
 
@@ -58,8 +63,6 @@ const App: React.FC = () => {
   return (
     <div className="w-screen h-screen relative bg-black text-white overflow-hidden select-none">
       <div className="absolute inset-0 bg-black z-0" />
-      
-      {/* Subtle Starfield or Grid could go here, but Canvas now handles the world rendering */}
       
       <div className="relative z-10 w-full h-full">
         {view === 'MENU' && (
@@ -97,6 +100,7 @@ const App: React.FC = () => {
           <Tutorial 
             onComplete={handleTutorialComplete}
             calibratedBaseY={calibratedBaseY || 0.5}
+            calibratedBaseX={calibratedBaseX || 0.5}
             sensitivity={sensitivity}
           />
         )}
@@ -107,8 +111,9 @@ const App: React.FC = () => {
             sensitivity={sensitivity}
             volume={volume}
             calibratedBaseY={calibratedBaseY || 0.5}
+            calibratedBaseX={calibratedBaseX || 0.5}
             onGameOver={handleGameOver}
-            onPause={() => {}} // Optional: Handle pause UI overlay
+            onPause={() => {}} 
           />
         )}
 

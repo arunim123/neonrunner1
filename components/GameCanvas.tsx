@@ -4,7 +4,7 @@ import Webcam from 'react-webcam';
 import { PlayerState, Obstacle, Particle, PoseAction, PowerUp, ActivePowerUp, ParallaxLayer } from '../types';
 import { COLORS, GAME_CONSTANTS, MOVEMENT_THRESHOLDS, POWERUP_TYPES, DIFFICULTY_SETTINGS } from '../constants';
 import { estimatePose, initDetector } from '../services/webcamService';
-import { playSound, updateMusicSpeed, initAudio } from '../services/audioService';
+import { playSound, updateMusicSpeed } from '../services/audioService';
 import { Maximize, Minimize, Zap, Shield, Gauge } from 'lucide-react';
 
 interface GameCanvasProps {
@@ -12,12 +12,13 @@ interface GameCanvasProps {
   sensitivity: number;
   volume: number;
   calibratedBaseY: number;
+  calibratedBaseX: number; // For tracking isolation
   onGameOver: (score: number, distance: number) => void;
   onPause: () => void;
 }
 
 export const GameCanvas: React.FC<GameCanvasProps> = ({ 
-  difficulty, sensitivity, volume, calibratedBaseY, onGameOver 
+  difficulty, sensitivity, volume, calibratedBaseY, calibratedBaseX, onGameOver 
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -79,7 +80,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   useEffect(() => {
     const init = async () => {
       await initDetector();
-      initAudio(); // Initialize audio context
+      // Audio is initialized in Tutorial screen via user gesture
       setIsWebcamReady(true);
       generateMountains();
       generateStars();
@@ -163,7 +164,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
       if (webcamRef.current && webcamRef.current.video && webcamRef.current.video.readyState === 4) {
         const video = webcamRef.current.video;
-        const pose = await estimatePose(video);
+        // Pass calibratedBaseX to detection service to ignore background people
+        const pose = await estimatePose(video, calibratedBaseX);
         
         if (pose && pose.keypoints) {
           const nose = pose.keypoints.find((k: any) => k.name === 'nose');
@@ -195,7 +197,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     
     detectLoop();
     return () => { isActive = false; cancelAnimationFrame(loopId); };
-  }, [isWebcamReady, calibratedBaseY, sensitivity]);
+  }, [isWebcamReady, calibratedBaseY, calibratedBaseX, sensitivity]);
 
   // --- GAME LOGIC ---
 
@@ -215,7 +217,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       });
     } else {
       const type = Math.random() > 0.5 ? 'GROUND_SPIKE' : 'AERIAL_DRONE';
-      // Lowered Aerial Drone spawn to GROUND_Y - 100 to ensure it's head-level and requires ducking
       obstaclesRef.current.push({
         id: Date.now(),
         x: 1400,
@@ -279,8 +280,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       );
     }
     
-    // Update Audio Pitch based on speed relative to max
-    updateMusicSpeed(1 + (gameStateRef.current.speed - currentSettings.INITIAL_SPEED) / 20);
+    // Update Music Tempo based on speed ratio (1.0 to 2.0)
+    const speedRatio = gameStateRef.current.speed / currentSettings.INITIAL_SPEED;
+    updateMusicSpeed(speedRatio);
 
     // Update Global Hue (Heatmap style: Cyan -> Red)
     // Map speed 8 -> Max to Hue 180 -> 0
@@ -299,7 +301,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     if (action === 'JUMP' && !player.isJumping && !player.isDucking) {
       player.vy = jumpForce;
       player.isJumping = true;
-      createParticles(GAME_CONSTANTS.PLAYER_X + 25, GAME_CONSTANTS.GROUND_Y, COLORS.NEON_CYAN, 5);
+      createParticles(GAME_CONSTANTS.PLAYER_X + 25, GAME_CONSTANTS.GROUND_Y, '#ef4444', 5);
       playSound('JUMP');
     }
 
@@ -321,7 +323,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         player.y = 0;
         player.isJumping = false;
         player.vy = 0;
-        createParticles(GAME_CONSTANTS.PLAYER_X + 25, GAME_CONSTANTS.GROUND_Y, COLORS.NEON_CYAN, 8);
+        createParticles(GAME_CONSTANTS.PLAYER_X + 25, GAME_CONSTANTS.GROUND_Y, '#94a3b8', 8);
       }
     }
 
@@ -450,9 +452,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const draw = (ctx: CanvasRenderingContext2D) => {
     const w = ctx.canvas.width;
     const h = ctx.canvas.height;
-    const cx = w/2;
-    const cy = h/2;
-
+    
     // Apply Shake
     ctx.save();
     if (gameStateRef.current.shakeTimer > 0) {
@@ -525,57 +525,183 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     const px = GAME_CONSTANTS.PLAYER_X;
     const py = GAME_CONSTANTS.GROUND_Y + player.y - player.height;
     
-    // Player Trail (simple previous positions logic is omitted for perf, using opacity blur)
-    ctx.shadowBlur = 30;
-    ctx.shadowColor = player.color;
-    ctx.fillStyle = player.color;
-    
-    // Draw "Runner" Character (Vector)
+    // Mecha Kaiju Drawing Logic
     ctx.save();
     ctx.translate(px + player.width/2, py + player.height/2);
-    
-    // Squash stretch
-    if(player.isJumping) ctx.scale(0.9, 1.1);
-    if(player.isDucking) ctx.scale(1.2, 0.6);
 
-    // Body
-    ctx.fillRect(-player.width/2, -player.height/2, player.width, player.height);
-    
-    // Eye/Visor
-    ctx.fillStyle = '#FFF';
-    ctx.fillRect(0, -player.height/2 + 10, 20, 10);
-    
+    // Animation / Transformation
+    if(player.isJumping) {
+        ctx.rotate(-0.1); // Tilt up slightly
+        ctx.scale(0.9, 1.1); // Stretch
+    }
+    if(player.isDucking) {
+        ctx.scale(1.2, 0.6); // Flatten
+        ctx.translate(0, player.height/3); // Move down visually
+    }
+
+    // Leg Animation Math
+    // INCREASED FREQUENCY (0.15 -> 0.5) to match fast scrolling
+    const runCycle = Math.sin(gameStateRef.current.distance * 0.5);
+    let backLegAngle = 0;
+    let frontLegAngle = 0;
+
+    if (player.isJumping) {
+      backLegAngle = -0.4; // Tucked back
+      frontLegAngle = -0.2;
+    } else if (player.isDucking) {
+      // Slide pose
+      backLegAngle = 1.0;
+      frontLegAngle = 1.2;
+    } else {
+      // Running
+      backLegAngle = runCycle * 0.8;
+      frontLegAngle = -runCycle * 0.8;
+    }
+
+    // Visual Constants
+    const armorLight = '#cbd5e1'; // Light Silver
+    const armorDark = '#475569';  // Dark Grey
+    const glow = '#ef4444';       // Red Eye/Reactor
+
+    // --- TAIL ---
+    ctx.fillStyle = armorDark;
+    ctx.beginPath();
+    ctx.moveTo(-15, 20);
+    ctx.lineTo(-45, 30); // Tail tip
+    ctx.lineTo(-15, 35);
+    ctx.fill();
+
+    // --- BACK LEG (Draw Behind Body) ---
+    ctx.save();
+    ctx.translate(-5, 10); // Hip Pivot
+    ctx.rotate(backLegAngle);
+    ctx.fillStyle = '#334155'; // Darker shade for depth
+    ctx.fillRect(-8, 0, 16, 28); // Leg
+    ctx.fillStyle = '#1e293b'; 
+    ctx.fillRect(-8, 28, 20, 6); // Foot
     ctx.restore();
 
-    // Shield Effect
+    // --- BODY ---
+    ctx.fillStyle = armorDark;
+    // Main Torso
+    ctx.fillRect(-20, -15, 40, 40);
+
+    // Chest Reactor
+    ctx.shadowColor = glow;
+    ctx.shadowBlur = 15;
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(5, 0, 6, 0, Math.PI*2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // --- DORSAL SPINES (Back) ---
+    ctx.fillStyle = '#e2e8f0'; // White/Silver
+    // Top Spine
+    ctx.beginPath();
+    ctx.moveTo(-20, -10);
+    ctx.lineTo(-35, -5);
+    ctx.lineTo(-20, 0);
+    ctx.fill();
+    // Mid Spine
+    ctx.beginPath();
+    ctx.moveTo(-20, 5);
+    ctx.lineTo(-40, 12);
+    ctx.lineTo(-20, 20);
+    ctx.fill();
+
+    // --- HEAD ---
+    ctx.fillStyle = armorLight;
+    // Neck
+    ctx.fillRect(-10, -25, 20, 15);
+    // Head Box
+    ctx.fillRect(-5, -35, 30, 20);
+    // Snout/Jaw
+    ctx.fillStyle = armorDark;
+    ctx.fillRect(15, -30, 10, 12);
+
+    // Eye
+    ctx.fillStyle = glow;
+    ctx.shadowColor = glow;
+    ctx.shadowBlur = 10;
+    ctx.fillRect(10, -32, 8, 4);
+    ctx.shadowBlur = 0;
+
+    // --- FRONT LEG (Draw in Front of Body) ---
+    ctx.save();
+    ctx.translate(15, 10); // Hip Pivot
+    ctx.rotate(frontLegAngle);
+    ctx.fillStyle = armorLight;
+    ctx.fillRect(-8, 0, 16, 28); // Leg
+    ctx.fillStyle = armorDark;
+    ctx.fillRect(-8, 28, 20, 6); // Foot
+    ctx.restore();
+
+    // --- ARMS ---
+    ctx.fillStyle = armorLight;
+    ctx.fillRect(0, -5, 25, 10); // Arm
+    // Claws
+    ctx.fillStyle = '#94a3b8'; // Claws
+    ctx.beginPath();
+    ctx.moveTo(25, -5);
+    ctx.lineTo(35, 0); // Finger 1
+    ctx.lineTo(25, 5);
+    ctx.fill();
+
+    // Shield Effect Overlay
     if (activeEffects.some(e => e.type === 'SHIELD')) {
       ctx.strokeStyle = COLORS.NEON_CYAN;
       ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.arc(px + player.width/2, py + player.height/2, 60, 0, Math.PI*2);
+      ctx.arc(0, 0, 60, 0, Math.PI*2);
       ctx.stroke();
     }
+    
+    ctx.restore();
+
 
     // Obstacles
     obstaclesRef.current.forEach(obs => {
       ctx.shadowColor = obs.color;
-      ctx.fillStyle = obs.color;
       
       if (obs.type === 'GROUND_SPIKE') {
-        // Triangle
+        // Futuristic Tank
+        ctx.fillStyle = '#334155'; // Dark Slate Body
+        // Body
+        ctx.fillRect(obs.x, obs.y + 15, obs.width, 25);
+        // Turret Dome
+        ctx.fillStyle = '#475569';
         ctx.beginPath();
-        ctx.moveTo(obs.x, obs.y + obs.height);
-        ctx.lineTo(obs.x + obs.width/2, obs.y);
-        ctx.lineTo(obs.x + obs.width, obs.y + obs.height);
+        ctx.arc(obs.x + obs.width/2, obs.y + 15, 15, Math.PI, 0);
         ctx.fill();
+        // Barrel
+        ctx.fillStyle = '#000';
+        ctx.fillRect(obs.x - 10, obs.y + 10, 25, 6);
+        // Treads
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(obs.x - 2, obs.y + 35, obs.width + 4, 10);
       } else {
-        // Drone (Circle + Wings)
+        // Stealth Fighter Jet
+        ctx.fillStyle = '#64748b'; // Slate
         ctx.beginPath();
-        ctx.arc(obs.x + obs.width/2, obs.y + obs.height/2, obs.width/2, 0, Math.PI*2);
+        ctx.moveTo(obs.x, obs.y + obs.height/2); // Nose pointing left
+        ctx.lineTo(obs.x + obs.width, obs.y); // Top Wing back
+        ctx.lineTo(obs.x + obs.width - 10, obs.y + obs.height/2); // Body
+        ctx.lineTo(obs.x + obs.width, obs.y + obs.height); // Bottom Wing back
         ctx.fill();
-        // Wings
-        ctx.fillStyle = '#FFF';
-        ctx.fillRect(obs.x - 10, obs.y + 10, obs.width + 20, 5);
+        
+        // Cockpit
+        ctx.fillStyle = '#0ea5e9'; // Blue glass
+        ctx.fillRect(obs.x + 10, obs.y + obs.height/2 - 3, 10, 6);
+        
+        // Engine Glow (Rear)
+        ctx.fillStyle = '#f59e0b';
+        ctx.shadowColor = '#f59e0b';
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.arc(obs.x + obs.width, obs.y + obs.height/2, 4, 0, Math.PI*2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
       }
     });
 
@@ -680,6 +806,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
            </div>
            
            <div className="absolute left-0 w-full h-0.5 bg-green-500/50" style={{ top: `${calibratedBaseY * 100}%` }} />
+           
+           {/* Tracking Horizontal Lock Indicator */}
+           <div className="absolute top-0 w-0.5 h-full bg-cyan-500/30" style={{ left: `${calibratedBaseX * 100}%` }} />
+
            <div className="absolute left-0 w-full h-px border-t border-dashed border-green-400/50" style={{ top: `${(calibratedBaseY - (MOVEMENT_THRESHOLDS.JUMP_THRESHOLD / sensitivity)) * 100}%` }} />
            <div className="absolute left-0 w-full h-px border-t border-dashed border-yellow-400/50" style={{ top: `${(calibratedBaseY + (MOVEMENT_THRESHOLDS.DUCK_THRESHOLD / sensitivity)) * 100}%` }} />
            <div className="absolute left-0 w-full h-1 bg-red-500 shadow-[0_0_8px_red]" style={{ top: `${debugPoseY * 100}%` }} />

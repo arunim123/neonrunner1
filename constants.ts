@@ -31,9 +31,10 @@ export const DIFFICULTY_SETTINGS = {
     JUMP_MOD: 0.9
   },
   HARD: {
-    INITIAL_SPEED: 10,     // Fast but playable
-    MAX_SPEED: 20,         // Reduced from 40 (which was unplayable)
-    ACCELERATION: 0.005,
+    INITIAL_SPEED: 20,     // Fast but playable
+    MAX_SPEED: 40,         // Reduced from 40 (w
+    // hich was unplayable)
+    ACCELERATION: 0.015,
     SPAWN_RATE_MODIFIER: 0.9,
     GRAVITY_MOD: 1.0,      // Normal physics
     JUMP_MOD: 1.0
